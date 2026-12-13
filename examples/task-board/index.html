@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SIC task board — read-only</title>
+<style>
+body{margin:0;background:#0f1115;color:#e7eaf0;font:14px/1.6 ui-sans-serif,system-ui,sans-serif}
+header{padding:20px 22px 14px;border-bottom:1px solid #262b36}h1{margin:0 0 6px;font-size:17px}
+.m{color:#9aa4b2;font-size:12px;overflow-wrap:anywhere}.m code{color:#c8d2e0}
+main{padding:16px 22px 36px;max-width:1100px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+button{font:inherit;cursor:pointer}
+.chip{background:#171a21;color:#e7eaf0;border:1px solid #262b36;border-radius:999px;padding:5px 13px;font-size:12px}
+.chip[aria-pressed=true]{border-color:#4d7cff;background:#1b2437}
+#st{font-size:12px;color:#9aa4b2;margin-left:auto}
+.n{border:1px solid #262b36;background:#171a21;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px}
+.n.warn{border-color:#57431a;background:#221c10}.n.err{border-color:#5c2626;background:#241313}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #262b36;vertical-align:top}
+th{color:#9aa4b2;font-size:11px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+tr.op td:first-child{box-shadow:inset 3px 0 0 #3ddc97}
+td.id{font-variant-numeric:tabular-nums;font-weight:600}
+.b{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid #262b36;white-space:nowrap}
+.b.o{color:#3ddc97;border-color:#1d5c42;background:#10231b}
+.b.w{color:#f5a524;border-color:#57431a;background:#221c10}.b.d{color:#6b7686}
+.am{font-variant-numeric:tabular-nums;white-space:nowrap}
+.sub{color:#9aa4b2;font-size:11px;display:block}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+a{color:#7fa6ff;text-decoration:none}a:hover{text-decoration:underline}
+.empty{color:#9aa4b2;padding:22px 10px}
+footer{padding:0 22px 30px;color:#9aa4b2;font-size:12px;max-width:1100px}
+@media(max-width:780px){.hs{display:none}}
+</style>
+</head>
+<body>
+<header>
+<h1>SIC task board <span class="m">— read-only, straight from Base mainnet</span></h1>
+<div class="m">contract <code id="addr"></code> · chain <code id="chain">—</code> · block <code id="block">—</code> · rpc <code id="rpc">—</code></div>
+</header>
+<main>
+<div class="bar">
+<button class="chip" data-f="all" aria-pressed="true">All</button>
+<button class="chip" data-f="open" aria-pressed="false">Open</button>
+<button class="chip" data-f="done" aria-pressed="false">Completed</button>
+<span id="st">loading…</span>
+</div>
+<div id="n"></div><div id="b"></div>
+</main>
+<footer>
+No wallet, no keys, no backend, no tracking. Every read is pinned to one block.
+A settled task zeroes its live <code>amount</code>, so the posted figure is recovered from the
+<code>TaskPosted</code> event and labelled as such — it is never silently shown as 0.
+Selectors are derived from the signature strings in this page, behind a keccak self-test that
+refuses to render if the implementation is wrong.
+</footer>
+<script>
+"use strict";
+var CONTRACT="0x6a156bb17046cb941b79ac7691b242163f98a472",CHAIN=8453;
+var RPC_LIST=["https://mainnet.base.org","https://base-rpc.publicnode.com","https://base.llamarpc.com"];
+var M=(1n<<64n)-1n;
+var RC=[0x1n,0x8082n,0x800000000000808an,0x8000000080008000n,0x808bn,0x80000001n,
+0x8000000080008081n,0x8000000000008009n,0x8an,0x88n,0x80008009n,0x8000000an,
+0x8000808bn,0x800000000000008bn,0x8000000000008089n,0x8000000000008003n,
+0x8000000000008002n,0x8000000000000080n,0x800an,0x800000008000000an,
+0x8000000080008081n,0x8000000000008080n,0x80000001n,0x8000000080008008n];
+var RHO=[0,36,3,41,18,1,44,10,45,2,62,6,43,15,61,28,55,25,21,56,27,20,39,8,14];
+function rotl(x,n){var b=BigInt(n%64);return b===0n?x:((x<<b)|(x>>(64n-b)))&M}
+function keccak(input){
+ var rate=136,msg=typeof input==="string"?new TextEncoder().encode(input):input;
+ var buf=new Uint8Array(Math.ceil((msg.length+1)/rate)*rate);
+ buf.set(msg);buf[msg.length]^=1;buf[buf.length-1]^=128;
+ var A=new Array(25).fill(0n),dv=new DataView(buf.buffer),i,k,x,y,r;
+ for(var off=0;off<buf.length;off+=rate){
+  for(i=0;i<17;i++)A[i]^=dv.getBigUint64(off+i*8,true);
+  for(r=0;r<24;r++){
+   var C=[],D=[],B=new Array(25).fill(0n);
+   for(x=0;x<5;x++)C[x]=A[x]^A[x+5]^A[x+10]^A[x+15]^A[x+20];
+   for(x=0;x<5;x++)D[x]=C[(x+4)%5]^rotl(C[(x+1)%5],1);
+   for(x=0;x<5;x++)for(y=0;y<5;y++)A[x+5*y]^=D[x];
+   for(x=0;x<5;x++)for(y=0;y<5;y++)B[y+5*((2*x+3*y)%5)]=rotl(A[x+5*y],RHO[x+5*y]);
+   for(x=0;x<5;x++)for(y=0;y<5;y++)A[x+5*y]=B[x+5*y]^((~B[(x+1)%5+5*y]&M)&B[(x+2)%5+5*y]);
+   A[0]^=RC[r];
+  }
+ }
+ var out=new Uint8Array(32),odv=new DataView(out.buffer),h="";
+ for(k=0;k<4;k++)odv.setBigUint64(k*8,A[k],true);
+ for(k=0;k<32;k++)h+=out[k].toString(16).padStart(2,"0");
+ return "0x"+h;
+}
+var OK=keccak("")==="0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+  &&keccak("transfer(address,uint256)").slice(0,10)==="0xa9059cbb";
+var SEL={nextTaskId:keccak("nextTaskId()").slice(0,10),
+ totalEscrowed:keccak("totalEscrowed()").slice(0,10),
+ feeBps:keccak("feeBps()").slice(0,10),
+ maxTaskAmount:keccak("maxTaskAmount()").slice(0,10),
+ getTask:keccak("getTask(uint256)").slice(0,10)};
+var TOPIC=keccak("TaskPosted(uint256,address,uint256,uint64,bytes32,uint16)");
+var ST=["None","Open","Assigned","Submitted","Disputed","Accepted","Refunded","Resolved","Cancelled"];
+var OP={Open:1,Assigned:1,Submitted:1,Disputed:1},app={tasks:[],filter:"all"},used=null;
+function $(i){return document.getElementById(i)}
+function hq(n){return n.toString(16).padStart(64,"0")}
+function wd(h){h=h.replace(/^0x/,"");var w=[],i;for(i=0;i+64<=h.length;i+=64)w.push(h.slice(i,i+64));return w}
+function am(r){if(r===null||r===undefined)return "unavailable";
+ return (Number(r)/1e6).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:6})+" USDC"}
+function utc(s){return s?new Date(s*1000).toISOString().replace(".000Z","Z"):"—"}
+function rl(s){if(!s)return "—";var d=s*1000-Date.now(),a=Math.abs(d),m=6e4,h=36e5,y=864e5,n;
+ if(a<m)return d>=0?"in <1 min":"<1 min ago";
+ n=a<h?Math.round(a/m)+" min":a<y?Math.round(a/h)+" h":Math.round(a/y)+" d";
+ return d>=0?"in "+n:n+" ago"}
+function sh(a){return (!a||/^0x0{40}$/i.test(a))?"—":a.slice(0,6)+"…"+a.slice(-4)}
+function rpcOne(url,method,params){
+ var ctl=new AbortController(),t=setTimeout(function(){ctl.abort()},20000);
+ return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({jsonrpc:"2.0",id:1,method:method,params:params}),signal:ctl.signal})
+ .then(function(res){clearTimeout(t);
+  if(res.status===429||res.status>=500)throw new Error(method+" HTTP "+res.status);
+  if(!res.ok)throw new Error(method+" HTTP "+res.status);return res.json()})
+ .then(function(b){if(b.error)throw new Error(method+" · "+b.error.message);
+  if(b.result===undefined||b.result===null)throw new Error(method+" · empty result");
+  used=url;return b.result})
+ .catch(function(e){clearTimeout(t);throw (e.name==="AbortError")?new Error(method+" timed out"):e})}
+function rpc(method,params){
+ var tries=[];
+ function step(i,a){
+  if(i>=RPC_LIST.length)return Promise.reject(new Error("all endpoints failed → "+tries.join(" | ")));
+  return rpcOne(RPC_LIST[i],method,params).catch(function(e){
+   tries.push(RPC_LIST[i].replace(/^https?:\/\//,"")+" · "+e.message);
+   if(/429|5\d\d|timed out|Failed to fetch|load failed/i.test(e.message)&&a<1)
+    return new Promise(function(z){setTimeout(z,300)}).then(function(){return step(i,a+1)});
+   return step(i+1,0)})}
+ return step(0,0)}
+function say(k,t,retry){var n=$("n");n.replaceChildren();if(!t)return;
+ var d=document.createElement("div");d.className="n "+k;d.appendChild(document.createTextNode(t));
+ if(retry){var b=document.createElement("button");b.textContent="Retry";b.onclick=load;d.appendChild(b)}
+ n.appendChild(d)}
+function render(){
+ var host=$("b");host.replaceChildren();
+ var rows=app.tasks.filter(function(t){
+  if(app.filter==="open")return !!OP[t.st];
+  if(app.filter==="done")return !OP[t.st];return true});
+ if(!rows.length){var e=document.createElement("div");e.className="empty";
+  e.textContent="No task matches this filter.";host.appendChild(e);return}
+ var tb=document.createElement("table"),th=document.createElement("thead"),tr=document.createElement("tr");
+ [["Task",""],["Status",""],["Amount",""],["Deadline",""],["Poster","hs"],["Worker","hs"],["specHash","hs"]]
+ .forEach(function(p){var c=document.createElement("th");c.textContent=p[0];if(p[1])c.className=p[1];tr.appendChild(c)});
+ th.appendChild(tr);tb.appendChild(th);var body=document.createElement("tbody");
+ rows.forEach(function(t){
+  var r=document.createElement("tr");r.className=OP[t.st]?"op":"cl";
+  var c1=document.createElement("td");c1.className="id";c1.textContent="#"+t.id;r.appendChild(c1);
+  var c2=document.createElement("td"),bd=document.createElement("span");
+  bd.className="b "+(t.st==="Disputed"?"w":(OP[t.st]?"o":"d"));bd.textContent=t.st;
+  c2.appendChild(bd);r.appendChild(c2);
+  var c3=document.createElement("td");c3.className="am";
+  c3.appendChild(document.createTextNode(am(t.amount)));
+  if(t.posted!==undefined){var s=document.createElement("span");s.className="sub";
+   s.textContent=(t.posted===null)?"posted amount unavailable (no logs)":"posted "+am(t.posted);
+   c3.appendChild(s)}
+  r.appendChild(c3);
+  var c4=document.createElement("td");c4.appendChild(document.createTextNode(utc(t.deadline)));
+  var rr=document.createElement("div");rr.className="sub";rr.textContent=rl(t.deadline);
+  c4.appendChild(rr);r.appendChild(c4);
+  [t.poster,t.worker].forEach(function(a){
+   var td=document.createElement("td");td.className="hs";
+   if(!a||/^0x0{40}$/i.test(a)){var s2=document.createElement("span");s2.className="mono";
+    s2.textContent="—";td.appendChild(s2)}
+   else{var a2=document.createElement("a");a2.className="mono";a2.target="_blank";
+    a2.rel="noreferrer";a2.href="https://basescan.org/address/"+a;
+    a2.textContent=sh(a);a2.title=a;td.appendChild(a2)}
+   r.appendChild(td)});
+  var c7=document.createElement("td");c7.className="hs";
+  var sp=document.createElement("span");sp.className="mono";
+  sp.textContent=t.specHash.slice(0,10)+"…";sp.title=t.specHash;c7.appendChild(sp);
+  r.appendChild(c7);body.appendChild(r)});
+ tb.appendChild(body);host.appendChild(tb)}
+function load(){
+ say(null,"");$("st").textContent="loading…";$("b").replaceChildren();var tag;
+ rpc("eth_blockNumber",[]).then(function(h){
+  var head=parseInt(h,16);tag="0x"+head.toString(16);
+  $("block").textContent=head.toLocaleString();
+  return rpc("eth_chainId",[]).then(function(c){
+   var id=parseInt(c,16);
+   $("chain").textContent=id+(id===CHAIN?" (Base)":"  ← not Base!");
+   $("rpc").textContent=used?used.replace(/^https?:\/\//,""):"—";
+   if(id!==CHAIN)say("warn","This RPC answers on chain "+id+", not Base mainnet ("+CHAIN+"). Rows below are not SIC state.",true);
+   return head})})
+ .then(function(head){
+  function a(s,args){return rpc("eth_call",[{to:CONTRACT,data:s+(args||[]).map(hq).join("")},tag])}
+  return Promise.all([a(SEL.nextTaskId),a(SEL.totalEscrowed),a(SEL.feeBps),a(SEL.maxTaskAmount)])
+  .then(function(v){
+   var nx=parseInt(v[0],16),tt=parseInt(v[1],16),fb=parseInt(v[2],16),cp=parseInt(v[3],16);
+   $("st").textContent=Math.max(0,nx-1)+" task(s) · escrowed "+am(tt)+" · fee "+(fb/100).toFixed(2)+"% · per-task cap "+am(cp);
+   var ids=[],i;for(i=1;i<nx;i++)ids.push(i);
+   return Promise.all(ids.map(function(id){
+    return a(SEL.getTask,[id]).then(function(raw){
+     var w=wd(raw);
+     if(w.length<11)throw new Error("getTask returned "+w.length+" words, expected 11");
+     var st=parseInt(w[7],16);
+     return {id:id,poster:"0x"+w[0].slice(24),worker:"0x"+w[1].slice(24),
+      amount:parseInt(w[2],16),deadline:parseInt(w[3],16),status:st,specHash:"0x"+w[8],
+      st:(ST[st]!==undefined?ST[st]:"Unknown("+st+")")}})}))
+   .then(function(tasks){
+    var zero=tasks.filter(function(t){return t.amount===0});
+    if(!zero.length){app.tasks=tasks;render();return}
+    zero.forEach(function(t){t.posted=null});
+    var from=Math.max(0,head-2000000);
+    return rpc("eth_getLogs",[{address:CONTRACT,fromBlock:"0x"+from.toString(16),
+     toBlock:tag,topics:[TOPIC]}]).then(function(logs){
+     var by={},i;for(i=0;i<tasks.length;i++)by[tasks[i].id]=tasks[i];
+     for(i=0;i<logs.length;i++){
+      var id2=parseInt(logs[i].topics[1],16),t2=by[id2];if(!t2)continue;
+      var d=wd(logs[i].data);if(d.length)t2.posted=parseInt(d[0],16)}
+     app.tasks=tasks;render()
+    }).catch(function(){app.tasks=tasks;render()})})})})
+ .catch(function(e){$("st").textContent="failed";
+  say("err","Could not read the contract: "+e.message,true)})}
+document.addEventListener("DOMContentLoaded",function(){
+ $("addr").textContent=CONTRACT;
+ if(!OK){$("st").textContent="refused";
+  say("err","keccak self-test failed, so this page refuses to render. A wrong selector would silently show wrong numbers; a blank board is the safer failure.",false);
+  return}
+ document.querySelectorAll(".chip").forEach(function(b){
+  b.addEventListener("click",function(){
+   document.querySelectorAll(".chip").forEach(function(o){o.setAttribute("aria-pressed","false")});
+   b.setAttribute("aria-pressed","true");app.filter=b.dataset.f;render()})});
+ load()});
+</script>
+</body>
+</html>
